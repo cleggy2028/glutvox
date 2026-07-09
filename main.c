@@ -10,8 +10,8 @@
 
 #define IGNORE(x) (void)(x)
 
-float px = 512, py = 512, pz = 370000, theta = 0; float sinT =  0; float cosT = 1; //player position
-uint16_t winWidth = 640, winHeight = 480; float horizonHeight = 240;
+uint16_t const winWidth = 640, winHeight = 480; float horizonHeight = 240;
+float px = 512, py = 512, pz = 25*winHeight, theta = 0; float sinT =  0; float cosT = 1; float vertVel = 0; //player position
 extern const uint8_t hmap[1024][1024]; //heightmap
 
 extern const uint8_t cmap_r[1024][1024]; //colourmap
@@ -29,7 +29,8 @@ struct keyStates {
     uint8_t l_state   :     1;
     uint8_t e_state   :     1;
     uint8_t q_state   :     1;
-};     struct keyStates keyStates = {.w_state = 0, .a_state = 0, .s_state = 0, .d_state = 0, .h_state = 0, .j_state = 0, .k_state = 0, .l_state = 0, .e_state = 0, .q_state = 0};
+    uint8_t z_state   :     1;
+};     struct keyStates keyStates = {.w_state = 0, .a_state = 0, .s_state = 0, .d_state = 0, .h_state = 0, .j_state = 0, .k_state = 0, .l_state = 0, .e_state = 0, .q_state = 0, .z_state = 0};
 
 
 void keyDown(uint8_t key, int x, int y) {
@@ -64,6 +65,9 @@ void keyDown(uint8_t key, int x, int y) {
             break;
         case 'e':
             keyStates.e_state = 1;
+            break;
+        case 'z':
+            keyStates.z_state ++;
             break;
     }
 }
@@ -101,6 +105,9 @@ void keyUp(uint8_t key, int x, int y) {
         case 'e':
             keyStates.e_state = 0;
             break;
+        case ' ':
+            pz++; vertVel = 500;
+            break;
     }
 }
 
@@ -116,6 +123,16 @@ void physics(int value) {
     if (keyStates.l_state == 1) {theta -= 0.03; sinT =  sin(theta); cosT = cos(theta);}
     if (keyStates.e_state == 1) {pz += winHeight;}
     if (keyStates.q_state == 1) {pz -= winHeight;}
+    if (keyStates.z_state == 1) {
+        if ((int) pz > 0.5*winHeight*hmap[(int)px][(int)py] + 5*winHeight) {
+            vertVel -= 9.81;
+            pz += vertVel;
+        }
+        else {
+            vertVel = 0; pz = 0.5*winHeight*hmap[(int)px][(int)py] + 5*winHeight;
+        }
+    }
+        else {vertVel = 0;} //reset falling velocity after noclip is enabled
     glutPostRedisplay();
     glutTimerFunc(16, physics, 0);
 
