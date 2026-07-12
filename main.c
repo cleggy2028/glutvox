@@ -10,9 +10,17 @@
 
 #define IGNORE(x) (void)(x)
 
+typedef struct {
+    uint8_t r,g,b;
+} pixel; //for framebuffer
+
+pixel skyPixel = {0x87, 0xce, 0xeb};
+
+uint32_t screenTexture; //for rendering framebuffer
+
 uint16_t const winWidth = 640, winHeight = 480; float horizonHeight = 240;
 float px = 512, py = 512, pz = 25*winHeight, theta = 0; float sinT =  0; float cosT = 1; float vertVel = 0; //player position
-extern const uint8_t hmap[1024][1024]; //heightmap
+extern const terrColumn hmap[1024][1024]; //heightmap
 
 extern const uint8_t cmap_r[1024][1024]; //colourmap
 extern const uint8_t cmap_g[1024][1024];
@@ -124,12 +132,12 @@ void physics(int value) {
     if (keyStates.e_state == 1) {pz += winHeight;}
     if (keyStates.q_state == 1) {pz -= winHeight;}
     if (keyStates.z_state == 1) {
-        if ((int) pz > 0.5*winHeight*hmap[(int)px][(int)py] + 5*winHeight) {
+        if ((int) pz > 0.5*winHeight*hmap[(int)px][(int)py].top + 5*winHeight) {
             vertVel -= 9.81;
             pz += vertVel;
         }
         else {
-            vertVel = 0; pz = 0.5*winHeight*hmap[(int)px][(int)py] + 5*winHeight;
+            vertVel = 0; pz = 0.5*winHeight*hmap[(int)px][(int)py].top + 5*winHeight;
         }
     }
         else {vertVel = 0;} //reset falling velocity after noclip is enabled
@@ -138,10 +146,15 @@ void physics(int value) {
 
 }
 
+void drawLine(pixel* framebuffer, uint16_t x ,uint16_t start, uint16_t end, uint8_t r, uint8_t g, uint8_t b) { //only y coord for start and end
+    if (end >= winHeight) {end = winHeight - 1;} if (start >= winHeight) {start = winHeight - 1;}
+    for (uint32_t i = start; i <= end; i++) {
+        framebuffer[i*winWidth + x].r = r; framebuffer[i*winWidth + x].g = g; framebuffer[i*winWidth + x].b = b;
+    }
+}
 
-void render(uint16_t terrHeight, float horizonHeight, uint16_t winWidth, uint16_t renderDistance ) { //horizonHeight = y-pixel where horizon line is drawn
+void writeFramebuffer(pixel* framebuffer, uint16_t renderDistance ) { //horizonHeight = y-pixel where horizon line is drawn
     uint16_t z = 1,i = 0, k = 0; float dz = 1; //lineLeft and lineRight are the left and right x-coordinates of the line to be drawn at depth z
-    
     uint16_t* yBuff = malloc(winWidth*sizeof(uint16_t));
     for (k = 0; k < winWidth; k++) {
         yBuff[k] = 0;
@@ -161,18 +174,28 @@ void render(uint16_t terrHeight, float horizonHeight, uint16_t winWidth, uint16_
                 continue; //skip if out of bounds
             }
 
-            float h = (float)0.5*winHeight*hmap[x][y];
-            float screenLineHeight = ((float)(-terrHeight  + h)) / (float)z + horizonHeight;
+            float htop = (float)0.5*winHeight*hmap[x][y].top;
+            float hbottom = (float)0.5*winHeight*hmap[x][y].bottom;
+            float screenLineHeight = ((float)(-pz  + htop)) / (float)z + horizonHeight;
+            float screenLineBottom = ((float)(-pz  + hbottom)) / (float)z + horizonHeight;
 
             if (screenLineHeight < 0.0f) {
                 lineLeftx += dx; lineLefty += dy;
                 continue; //skip if line is above the screen
             }
-            if (screenLineHeight > yBuff[i]) {
-                glColor3ub((GLubyte)(cmap_r[x][y]), (GLubyte)(cmap_g[x][y]), (GLubyte)(cmap_b[x][y]));
-                glLineWidth(1.0f);glBegin(GL_LINES);glVertex2i(i, yBuff[i]);glVertex2i(i, (int)screenLineHeight);glEnd();
+            if (screenLineHeight > yBuff[i] && yBuff[i] >= screenLineBottom) {
+                drawLine(framebuffer, i, yBuff[i], screenLineHeight, cmap_r[x][y], cmap_g[x][y], cmap_b[x][y]);
+                /*glColor3ub((GLubyte)(cmap_r[x][y]), (GLubyte)(cmap_g[x][y]), (GLubyte)(cmap_b[x][y]));
+                glLineWidth(1.0f);glBegin(GL_LINES);glVertex2i(i, yBuff[i]);glVertex2i(i, (int)screenLineHeight);glEnd(); */
                 yBuff[i] = screenLineHeight;
             }
+            else if (screenLineHeight > yBuff[i] && yBuff[i] < screenLineBottom) {
+                drawLine(framebuffer, i, screenLineBottom, screenLineHeight, cmap_r[x][y], cmap_g[x][y], cmap_b[x][y]);
+                /*glColor3ub((GLubyte)(cmap_r[x][y]), (GLubyte)(cmap_g[x][y]), (GLubyte)(cmap_b[x][y]));
+                glLineWidth(1.0f);glBegin(GL_LINES);glVertex2i(i, screenLineBottom);glVertex2i(i, (int)screenLineHeight);glEnd(); */
+                yBuff[i] = screenLineHeight;
+            }
+            
             lineLeftx += dx; lineLefty += dy;
         }
         z+=(int)dz; dz+=0.01;
@@ -183,7 +206,21 @@ void render(uint16_t terrHeight, float horizonHeight, uint16_t winWidth, uint16_
 
 static void display(void) {
     glClear(GL_COLOR_BUFFER_BIT);
-    render(pz, horizonHeight, winWidth, 2048);
+    pixel* framebuffer = malloc(winWidth*winHeight*sizeof(pixel));
+    //initialise framebuffer with blue pixels
+    for (uint32_t i = 0; i < winWidth*winHeight; i++) {framebuffer[i] = skyPixel;}
+    writeFramebuffer(framebuffer, 2048);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, winWidth, winHeight, GL_RGB, GL_UNSIGNED_BYTE, framebuffer);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, screenTexture);
+    glBegin(GL_QUADS);
+        glTexCoord2f(0.0f, 0.0f); glVertex2i(0, 0);                 
+        glTexCoord2f(1.0f, 0.0f); glVertex2i(winWidth, 0);          
+        glTexCoord2f(1.0f, 1.0f); glVertex2i(winWidth, winHeight);  
+        glTexCoord2f(0.0f, 1.0f); glVertex2i(0, winHeight);         
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    free(framebuffer);
     glutSwapBuffers();
 }
 
@@ -197,6 +234,11 @@ int main(int argc, char** argv) {
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
     glutInitWindowSize(winWidth, winHeight);
     glutCreateWindow("GLUT project");
+    glGenTextures(1, &screenTexture);
+    glBindTexture(GL_TEXTURE_2D, screenTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, winWidth, winHeight, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     init();
     glutIgnoreKeyRepeat(1);
     glutDisplayFunc(display);

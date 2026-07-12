@@ -6,12 +6,13 @@ im = Image.open("heightmap.png")
 col,row =  im.size
 #data = np.zeros((row*col, 5))
 pixels = im.load()
-print("const uint8_t hmap[1024][1024] = {", end="")
+print("const terrColumn hmap[1024][1024] = {", end="")
 for i in range(row):
     print(" {",end="")
     for j in range(col):
         val =  pixels[i,j]
-        print(val,end=", ")
+        print("{0,",end="")
+        print(val, end="}, ")
     print("},",end="")
 print("};\n\n")
 
